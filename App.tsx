@@ -8,7 +8,7 @@ import {
   Terminal,
 } from "lucide-react";
 import { FaGithub, FaLinkedin } from "react-icons/fa6";
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import Lenis from "lenis";
 import AnimatedText from "./components/AnimatedText";
 import ScrollReveal from "./components/ScrollReveal";
@@ -53,22 +53,6 @@ const App: React.FC = () => {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [hasOpenedChat, setHasOpenedChat] = useState(false);
   const [activeSection, setActiveSection] = useState<string>("hero");
-  const [navScrolled, setNavScrolled] = useState(false);
-  const topSentinelRef = useRef<HTMLDivElement>(null);
-
-  // Fade in subtle frosted navbar backdrop once scrolled past top sentinel
-  useEffect(() => {
-    const sentinel = topSentinelRef.current;
-    if (!sentinel || !("IntersectionObserver" in window)) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        setNavScrolled(!entries[0]?.isIntersecting);
-      },
-      { threshold: 0 },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, []);
 
   // Track active navigation section via IntersectionObserver (zero scroll listeners)
   useEffect(() => {
@@ -153,12 +137,7 @@ const App: React.FC = () => {
   }, []);
 
   return (
-    <div className="relative min-h-screen text-brand-50 bg-brand-900 overflow-x-clip font-sans">
-      <div
-        ref={topSentinelRef}
-        aria-hidden="true"
-        className="absolute top-0 left-0 h-16 w-px pointer-events-none"
-      />
+    <div className="min-h-screen text-brand-50 bg-brand-900 overflow-x-clip font-sans">
       <CustomCursor />
 
       {/* Blended Logo Overlay */}
@@ -177,11 +156,7 @@ const App: React.FC = () => {
       {/* Minimal Navbar (Links) */}
       <nav
         aria-label="Primary navigation"
-        className={`fixed top-0 left-0 w-full z-50 px-6 py-6 transition-colors duration-300 pointer-events-none ${
-          navScrolled
-            ? "bg-brand-900/75 backdrop-blur-md border-b border-brand-800/60"
-            : "bg-transparent border-b border-transparent"
-        }`}
+        className="fixed top-0 left-0 w-full z-50 px-6 py-6 pointer-events-none"
       >
         <div className="max-w-7xl mx-auto flex items-center justify-end pointer-events-auto">
           <div className="flex items-center gap-6">
