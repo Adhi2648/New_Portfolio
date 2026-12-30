@@ -189,8 +189,11 @@ section {
 }
 
 .text-hollow .word-inner {
-  color: transparent;
-  -webkit-text-stroke: 2px var(--color-accent);
+  /* Fill with canvas color over a 4px stroke so overlapping Inter contours are erased,
+     leaving a crisp 2px outer hollow emerald outline. */
+  color: var(--color-brand-900);
+  -webkit-text-stroke: 4px var(--color-accent);
+  paint-order: stroke fill;
   transition: color 0.4s ease, -webkit-text-stroke-color 0.4s ease, text-shadow 0.4s ease;
   position: relative;
 }
@@ -209,7 +212,7 @@ section {
 @media (hover: hover) {
   .text-hollow:hover .word-inner {
     color: var(--color-brand-50);
-    -webkit-text-stroke: 2px var(--color-brand-50);
+    -webkit-text-stroke-color: var(--color-brand-50);
     text-shadow: 0 0 20px rgba(16, 185, 129, 0.6);
   }
 }
