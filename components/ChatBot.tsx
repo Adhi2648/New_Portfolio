@@ -13,21 +13,21 @@ interface ChatBotProps {
 
 const MAX_MESSAGES_PER_DAY = 3;
 
+const INLINE_TOKEN_RE =
+  /(\*\*(?!\s)[^*]+?(?<!\s)\*\*|`[^`]+`|\*(?!\s|\*)[^*\n]+?(?<!\s|\*)\*)/g;
+
 const renderInline = (text: string, prefix: string): React.ReactNode[] => {
-  const parts = text.split(/(\*\*.+?\*\*|\*.+?\*|`.+?`)/g);
+  const parts = text.split(INLINE_TOKEN_RE);
   return parts.map((part, i) => {
     const key = `${prefix}-${i}`;
-    if (part.startsWith("**") && part.endsWith("**")) {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return (
         <strong key={key} className="text-brand-50 font-bold">
           {part.slice(2, -2)}
         </strong>
       );
     }
-    if (part.startsWith("*") && part.endsWith("*")) {
-      return <em key={key}>{part.slice(1, -1)}</em>;
-    }
-    if (part.startsWith("`") && part.endsWith("`")) {
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
       return (
         <code
           key={key}
@@ -37,39 +37,89 @@ const renderInline = (text: string, prefix: string): React.ReactNode[] => {
         </code>
       );
     }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return <em key={key}>{part.slice(1, -1)}</em>;
+    }
     return <React.Fragment key={key}>{part}</React.Fragment>;
   });
 };
 
 /**
- * Renders markdown safely as React nodes (eliminates dangerouslySetInnerHTML XSS)
- * while matching the exact visual styling of the original message bubbles.
+ * Renders markdown safely as React nodes (eliminates dangerouslySetInnerHTML XSS).
+ * Handles headings (###), bullet/numbered lists, bold, italic, and inline code
+ * without letting list-marker asterisks collide with bold markers.
  */
 const SafeMarkdown: React.FC<{ content: string }> = React.memo(({ content }) => {
   const lines = content.split("\n");
-  return (
-    <>
-      {lines.map((line, i) => {
-        const headingMatch = line.match(/^###\s*(.+)$/);
-        if (headingMatch) {
-          return (
-            <strong
-              key={i}
-              className="block mt-4 mb-1 text-accent text-base"
-            >
-              {renderInline(headingMatch[1], `h-${i}`)}
-            </strong>
-          );
-        }
-        return (
-          <React.Fragment key={i}>
-            {renderInline(line, `l-${i}`)}
-            {i < lines.length - 1 && <br />}
-          </React.Fragment>
-        );
-      })}
-    </>
-  );
+  const blocks: React.ReactNode[] = [];
+  let listType: "ul" | "ol" | null = null;
+  let listItems: string[] = [];
+
+  const flushList = (keyIdx: number) => {
+    if (!listType || listItems.length === 0) return;
+    const Tag = listType;
+    const listClass =
+      listType === "ul"
+        ? "list-disc pl-4 space-y-1.5 my-2"
+        : "list-decimal pl-4 space-y-1.5 my-2";
+    blocks.push(
+      <Tag key={`list-${keyIdx}`} className={listClass}>
+        {listItems.map((item, idx) => (
+          <li key={idx} className="leading-relaxed">
+            {renderInline(item, `li-${keyIdx}-${idx}`)}
+          </li>
+        ))}
+      </Tag>,
+    );
+    listType = null;
+    listItems = [];
+  };
+
+  lines.forEach((line, i) => {
+    const bulletMatch = line.match(/^\s*[-*]\s+(.+)$/);
+    if (bulletMatch) {
+      if (listType !== "ul") flushList(i);
+      listType = "ul";
+      listItems.push(bulletMatch[1]);
+      return;
+    }
+
+    const orderedMatch = line.match(/^\s*\d+\.\s+(.+)$/);
+    if (orderedMatch) {
+      if (listType !== "ol") flushList(i);
+      listType = "ol";
+      listItems.push(orderedMatch[1]);
+      return;
+    }
+
+    flushList(i);
+
+    const trimmed = line.trim();
+    if (!trimmed) return;
+
+    const headingMatch = trimmed.match(/^###\s+(.+)$/);
+    if (headingMatch) {
+      blocks.push(
+        <strong
+          key={`h-${i}`}
+          className="block mt-3 mb-1 text-accent text-base"
+        >
+          {renderInline(headingMatch[1], `h-${i}`)}
+        </strong>,
+      );
+      return;
+    }
+
+    blocks.push(
+      <p key={`p-${i}`} className="leading-relaxed">
+        {renderInline(trimmed, `p-${i}`)}
+      </p>,
+    );
+  });
+
+  flushList(lines.length);
+
+  return <div className="space-y-2">{blocks}</div>;
 });
 
 SafeMarkdown.displayName = "SafeMarkdown";

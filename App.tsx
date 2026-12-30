@@ -8,7 +8,7 @@ import {
   Terminal,
 } from "lucide-react";
 import { FaGithub, FaLinkedin } from "react-icons/fa6";
-import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import Lenis from "lenis";
 import AnimatedText from "./components/AnimatedText";
 import ScrollReveal from "./components/ScrollReveal";
@@ -53,6 +53,22 @@ const App: React.FC = () => {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [hasOpenedChat, setHasOpenedChat] = useState(false);
   const [activeSection, setActiveSection] = useState<string>("hero");
+  const [navScrolled, setNavScrolled] = useState(false);
+  const topSentinelRef = useRef<HTMLDivElement>(null);
+
+  // Fade in subtle frosted navbar backdrop once scrolled past top sentinel
+  useEffect(() => {
+    const sentinel = topSentinelRef.current;
+    if (!sentinel || !("IntersectionObserver" in window)) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setNavScrolled(!entries[0]?.isIntersecting);
+      },
+      { threshold: 0 },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, []);
 
   // Track active navigation section via IntersectionObserver (zero scroll listeners)
   useEffect(() => {
@@ -137,7 +153,12 @@ const App: React.FC = () => {
   }, []);
 
   return (
-    <div className="min-h-screen text-brand-50 bg-brand-900 overflow-x-clip font-sans">
+    <div className="relative min-h-screen text-brand-50 bg-brand-900 overflow-x-clip font-sans">
+      <div
+        ref={topSentinelRef}
+        aria-hidden="true"
+        className="absolute top-0 left-0 h-16 w-px pointer-events-none"
+      />
       <CustomCursor />
 
       {/* Blended Logo Overlay */}
@@ -156,7 +177,11 @@ const App: React.FC = () => {
       {/* Minimal Navbar (Links) */}
       <nav
         aria-label="Primary navigation"
-        className="fixed top-0 left-0 w-full z-50 px-6 py-6 transition-transform duration-300 pointer-events-none"
+        className={`fixed top-0 left-0 w-full z-50 px-6 py-6 transition-colors duration-300 pointer-events-none ${
+          navScrolled
+            ? "bg-brand-900/75 backdrop-blur-md border-b border-brand-800/60"
+            : "bg-transparent border-b border-transparent"
+        }`}
       >
         <div className="max-w-7xl mx-auto flex items-center justify-end pointer-events-auto">
           <div className="flex items-center gap-6">
@@ -232,13 +257,13 @@ const App: React.FC = () => {
           <Particles className="absolute inset-0" quantity={70} color="#10b981" />
         </div>
 
-        <div className="max-w-7xl mx-auto w-full relative z-10 grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-center">
+        <div className="max-w-7xl mx-auto w-full relative z-10 grid grid-cols-1 md:grid-cols-2 gap-10 md:gap-12 lg:gap-20 items-center">
           {/* Left: Text content */}
-          <div className="flex flex-col gap-6 order-2 lg:order-1">
+          <div className="flex flex-col gap-6 order-2 md:order-1">
             <p className="text-brand-400 font-mono text-sm tracking-widest uppercase">
               {PERSONAL_INFO.title}
             </p>
-            <h1 className="text-6xl md:text-7xl lg:text-[6.5rem] xl:text-[7.5rem] font-bold leading-[1.1] tracking-tighter max-w-5xl">
+            <h1 className="text-6xl md:text-6xl lg:text-[6.5rem] xl:text-[7.5rem] font-bold leading-[1.1] tracking-tighter max-w-5xl">
               <AnimatedText text="Hi," /> <br />
               <AnimatedText text="I'm" delay={0.2} />{" "}
               <AnimatedText text="Adhi" delay={0.3} className="text-hollow" />
@@ -306,9 +331,9 @@ const App: React.FC = () => {
           </div>
 
           {/* Right: Abstract Space Graphic */}
-          <div className="flex justify-center lg:justify-end order-1 lg:order-2 z-0">
+          <div className="flex justify-center md:justify-end order-1 md:order-2 z-0">
             <ScrollReveal delay={0.3} direction="right" distance={40}>
-              <div className="relative mt-6 lg:mt-0 flex justify-center items-center">
+              <div className="relative mt-6 md:mt-0 flex justify-center items-center">
                 <div className="relative animate-[float_10s_ease-in-out_infinite] will-change-transform">
                   <div
                     className="absolute inset-0"
@@ -328,7 +353,7 @@ const App: React.FC = () => {
                     draggable={false}
                     onContextMenu={(e) => e.preventDefault()}
                     onDragStart={(e) => e.preventDefault()}
-                    className="w-[360px] md:w-[500px] lg:w-[650px] aspect-square object-contain opacity-[0.85] scale-110 md:scale-125 lg:scale-150 transition-transform duration-700 hover:scale-[1.55] select-none"
+                    className="w-[300px] sm:w-[360px] md:w-[380px] lg:w-[650px] aspect-square object-contain opacity-[0.85] scale-110 md:scale-125 lg:scale-150 transition-transform duration-700 hover:scale-[1.55] select-none"
                     style={{
                       WebkitMaskImage:
                         "radial-gradient(circle at center, black 30%, transparent 70%)",
@@ -545,7 +570,7 @@ const App: React.FC = () => {
 
       {/* Footer */}
       <footer className="py-12 px-6 border-t border-brand-800 text-center md:text-left">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6 md:pr-20">
           <p className="text-brand-400 text-sm font-mono uppercase tracking-wider">
             &copy; {CURRENT_YEAR} Adhi Narayanan Ramesh
           </p>

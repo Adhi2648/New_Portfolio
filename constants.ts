@@ -170,7 +170,7 @@ export const PROJECTS: Project[] = [
     ],
     description: [
       "Architected a production-style code review platform with React, TypeScript, Monaco Editor, GitHub OAuth, and webhook-driven PR analysis, streaming multi-step review feedback in real time across typed services.",
-      "Optimized Tree-sitter parsing, BullMQ orchestration, Redis rate limiting, and pgvector retrieval for 10K+ chunks, reducing redundant AI review calls by 60% and keeping Algorithms responsive under concurrent load.",
+      "Optimized Tree-sitter parsing, BullMQ orchestration, Redis rate limiting, and pgvector retrieval for 10K+ chunks, reducing redundant AI review calls by 60% and keeping analysis responsive under concurrent load.",
     ],
   },
   {

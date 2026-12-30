@@ -12,7 +12,7 @@
   --color-brand-800: #18181b;
   --color-brand-900: #09090b;
   --color-accent: #10b981; /* Emerald */
-  --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", monospace;
 }
 
