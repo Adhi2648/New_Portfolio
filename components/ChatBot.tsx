@@ -11,30 +11,68 @@ interface ChatBotProps {
   onClose: () => void;
 }
 
-const renderMarkdown = (text: string): string => {
-  return (
-    text
-      // Replace ### Headings
-      .replace(
-        /###\s*(.+?)(?:\n|$)/g,
-        '<strong class="block mt-4 mb-1 text-accent text-base">$1</strong>\n',
-      )
-      // Replace **bold**
-      .replace(
-        /\*\*(.+?)\*\*/g,
-        '<strong class="text-brand-50 font-bold">$1</strong>',
-      )
-      // Replace *italic*
-      .replace(/\*(.+?)\*/g, "<em>$1</em>")
-      // Replace `code`
-      .replace(
-        /`(.+?)`/g,
-        '<code class="bg-brand-700/50 text-accent px-1.5 py-0.5 rounded text-xs border border-brand-700">$1</code>',
-      )
-      // Replace line breaks
-      .replace(/\n/g, "<br />")
-  );
+const MAX_MESSAGES_PER_DAY = 3;
+
+const renderInline = (text: string, prefix: string): React.ReactNode[] => {
+  const parts = text.split(/(\*\*.+?\*\*|\*.+?\*|`.+?`)/g);
+  return parts.map((part, i) => {
+    const key = `${prefix}-${i}`;
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return (
+        <strong key={key} className="text-brand-50 font-bold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith("*") && part.endsWith("*")) {
+      return <em key={key}>{part.slice(1, -1)}</em>;
+    }
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code
+          key={key}
+          className="bg-brand-700/50 text-accent px-1.5 py-0.5 rounded text-xs border border-brand-700"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={key}>{part}</React.Fragment>;
+  });
 };
+
+/**
+ * Renders markdown safely as React nodes (eliminates dangerouslySetInnerHTML XSS)
+ * while matching the exact visual styling of the original message bubbles.
+ */
+const SafeMarkdown: React.FC<{ content: string }> = React.memo(({ content }) => {
+  const lines = content.split("\n");
+  return (
+    <>
+      {lines.map((line, i) => {
+        const headingMatch = line.match(/^###\s*(.+)$/);
+        if (headingMatch) {
+          return (
+            <strong
+              key={i}
+              className="block mt-4 mb-1 text-accent text-base"
+            >
+              {renderInline(headingMatch[1], `h-${i}`)}
+            </strong>
+          );
+        }
+        return (
+          <React.Fragment key={i}>
+            {renderInline(line, `l-${i}`)}
+            {i < lines.length - 1 && <br />}
+          </React.Fragment>
+        );
+      })}
+    </>
+  );
+});
+
+SafeMarkdown.displayName = "SafeMarkdown";
 
 const ChatBot: React.FC<ChatBotProps> = ({ isOpen, onClose }) => {
   const [messages, setMessages] = useState<Message[]>([
@@ -49,34 +87,23 @@ const ChatBot: React.FC<ChatBotProps> = ({ isOpen, onClose }) => {
   const [messageCount, setMessageCount] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const MAX_MESSAGES_PER_DAY = 3;
-
   useEffect(() => {
     const today = new Date().toISOString().split("T")[0];
-    const storedData = localStorage.getItem("chat_limit_data");
-
-    if (storedData) {
-      try {
+    try {
+      const storedData = localStorage.getItem("chat_limit_data");
+      if (storedData) {
         const { date, count } = JSON.parse(storedData);
-        if (date === today) {
+        if (date === today && typeof count === "number") {
           setMessageCount(count);
-        } else {
-          localStorage.setItem(
-            "chat_limit_data",
-            JSON.stringify({ date: today, count: 0 }),
-          );
+          return;
         }
-      } catch (e) {
-        localStorage.setItem(
-          "chat_limit_data",
-          JSON.stringify({ date: today, count: 0 }),
-        );
       }
-    } else {
       localStorage.setItem(
         "chat_limit_data",
         JSON.stringify({ date: today, count: 0 }),
       );
+    } catch {
+      // Ignore storage failures in private browsing contexts
     }
   }, []);
 
@@ -84,16 +111,24 @@ const ChatBot: React.FC<ChatBotProps> = ({ isOpen, onClose }) => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, loading]);
 
-  const generateResponse = async (userMsg: string) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
+  const generateResponse = async (history: Message[], userMsg: string) => {
     try {
       setLoading(true);
-
       const response = await fetch("/.netlify/functions/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages, userMsg }),
+        body: JSON.stringify({ messages: history, userMsg }),
       });
 
       if (!response.ok) {
@@ -101,7 +136,6 @@ const ChatBot: React.FC<ChatBotProps> = ({ isOpen, onClose }) => {
       }
 
       const data = await response.json();
-
       const aiText =
         data.text ||
         "I'm sorry, I couldn't process that. Try asking about Adhi's RAG system!";
@@ -123,28 +157,38 @@ const ChatBot: React.FC<ChatBotProps> = ({ isOpen, onClose }) => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim() || loading || messageCount >= MAX_MESSAGES_PER_DAY)
+    if (!input.trim() || loading || messageCount >= MAX_MESSAGES_PER_DAY) {
       return;
+    }
 
     const userMsg = input.trim();
+    const history = messages;
     setMessages((prev) => [...prev, { role: "user", content: userMsg }]);
     setInput("");
 
     const newCount = messageCount + 1;
     setMessageCount(newCount);
     const today = new Date().toISOString().split("T")[0];
-    localStorage.setItem(
-      "chat_limit_data",
-      JSON.stringify({ date: today, count: newCount }),
-    );
+    try {
+      localStorage.setItem(
+        "chat_limit_data",
+        JSON.stringify({ date: today, count: newCount }),
+      );
+    } catch {
+      // Ignore storage errors
+    }
 
-    generateResponse(userMsg);
+    generateResponse(history, userMsg);
   };
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed bottom-8 right-8 w-[90vw] md:w-[400px] h-[600px] max-h-[80vh] bg-brand-900 border border-brand-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden z-[100] font-sans">
+    <div
+      role="dialog"
+      aria-label="Adhi's AI assistant"
+      className="fixed bottom-8 right-8 w-[90vw] md:w-[400px] h-[600px] max-h-[80vh] bg-brand-900 border border-brand-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden z-[100] font-sans"
+    >
       {/* Header */}
       <div className="p-4 bg-brand-800 flex items-center justify-between text-brand-50 border-b border-brand-700">
         <div className="flex items-center gap-3">
@@ -152,12 +196,14 @@ const ChatBot: React.FC<ChatBotProps> = ({ isOpen, onClose }) => {
             <Sparkles size={16} className="text-accent" />
           </div>
           <div>
-            <h3 className="font-bold text-sm leading-none">Adhi's AI</h3>
+            <h3 className="font-bold text-sm leading-none">Adhi&apos;s AI</h3>
             <span className="text-[10px] text-brand-400">Assistant</span>
           </div>
         </div>
         <button
+          type="button"
           onClick={onClose}
+          aria-label="Close chat"
           className="hover:bg-brand-700 p-1 rounded-md transition-colors text-brand-400 hover:text-brand-50"
         >
           <X size={20} />
@@ -182,8 +228,9 @@ const ChatBot: React.FC<ChatBotProps> = ({ isOpen, onClose }) => {
             </div>
             <div
               className={`max-w-[80%] p-3 rounded-2xl text-sm ${m.role === "user" ? "bg-brand-100 text-brand-900 rounded-tr-none" : "bg-brand-800 text-brand-200 border border-brand-700 rounded-tl-none"}`}
-              dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }}
-            />
+            >
+              <SafeMarkdown content={m.content} />
+            </div>
           </div>
         ))}
         {loading && (
@@ -203,13 +250,14 @@ const ChatBot: React.FC<ChatBotProps> = ({ isOpen, onClose }) => {
       <div className="p-4 bg-brand-900 border-t border-brand-800">
         {messageCount >= MAX_MESSAGES_PER_DAY && (
           <div className="text-xs text-brand-400 text-center mb-3 bg-brand-800 py-2 rounded-lg border border-brand-700">
-            You've reached the limit of {MAX_MESSAGES_PER_DAY} messages for
+            You&apos;ve reached the limit of {MAX_MESSAGES_PER_DAY} messages for
             today.
           </div>
         )}
         <form onSubmit={handleSubmit} className="relative">
           <input
             type="text"
+            aria-label="Ask about Adhi's projects"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={
@@ -222,6 +270,7 @@ const ChatBot: React.FC<ChatBotProps> = ({ isOpen, onClose }) => {
           />
           <button
             type="submit"
+            aria-label="Send message"
             disabled={
               !input.trim() || loading || messageCount >= MAX_MESSAGES_PER_DAY
             }

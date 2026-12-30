@@ -1,6 +1,4 @@
-import React, { useRef } from 'react';
-import gsap from 'gsap';
-import { useGSAP } from '@gsap/react';
+import React from "react";
 
 interface AnimatedTextProps {
   text: string;
@@ -8,41 +6,30 @@ interface AnimatedTextProps {
   delay?: number;
 }
 
-const AnimatedText: React.FC<AnimatedTextProps> = ({ text, className = '', delay = 0 }) => {
-  const containerRef = useRef<HTMLHeadingElement>(null);
+/**
+ * Zero-JS staggered word reveal powered by CSS transforms (matches power4.out).
+ */
+const AnimatedText: React.FC<AnimatedTextProps> = React.memo(
+  ({ text, className = "", delay = 0 }) => {
+    const words = text.split(" ");
 
-  // Simple word splitting
-  const words = text.split(' ');
-
-  useGSAP(() => {
-    if (!containerRef.current) return;
-
-    gsap.fromTo(
-      '.word-inner',
-      {
-        y: '120%',
-      },
-      {
-        y: '0%',
-        duration: 0.8,
-        delay,
-        stagger: 0.05,
-        ease: 'power4.out',
-      }
-    );
-  }, { scope: containerRef });
-
-  return (
-    <span ref={containerRef} className={`inline-flex flex-wrap gap-x-[0.25em] ${className}`}>
-      {words.map((word, index) => (
-        <span key={index} className="overflow-hidden inline-flex">
-          <span className="word-inner translate-y-[120%] inline-block">
-            {word}
+    return (
+      <span className={`inline-flex flex-wrap gap-x-[0.25em] ${className}`}>
+        {words.map((word, index) => (
+          <span key={index} className="overflow-hidden inline-flex">
+            <span
+              className="word-inner animate-word-reveal inline-block"
+              style={{ animationDelay: `${delay + index * 0.05}s` }}
+            >
+              {word}
+            </span>
           </span>
-        </span>
-      ))}
-    </span>
-  );
-};
+        ))}
+      </span>
+    );
+  },
+);
+
+AnimatedText.displayName = "AnimatedText";
 
 export default AnimatedText;

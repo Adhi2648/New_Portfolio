@@ -1,93 +1,103 @@
-"use client";
-
 import React, { useEffect, useRef } from "react";
-import gsap from "gsap";
 
-export const CustomCursor = () => {
+const INTERACTIVE_SELECTOR = "a, button, input, textarea, [role='button']";
+
+/**
+ * Zero-GSAP GPU-composited custom cursor.
+ * Skips all listeners on touch/coarse-pointer devices, < 1024px viewports,
+ * and when prefers-reduced-motion is enabled.
+ */
+export const CustomCursor: React.FC = React.memo(() => {
   const cursorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const cursor = cursorRef.current;
     if (!cursor) return;
 
-    // Start hidden — only show once the mouse actually enters the viewport
-    cursor.style.opacity = "0";
+    const eligible = window.matchMedia(
+      "(min-width: 1024px) and (pointer: fine) and (prefers-reduced-motion: no-preference)",
+    );
+    if (!eligible.matches) return;
 
-    // Use quickSetter for zero-allocation position updates — orders of magnitude
-    // faster than gsap.to() which creates a full tween object on every call.
-    const xSetter = gsap.quickSetter(cursor, "x", "px");
-    const ySetter = gsap.quickSetter(cursor, "y", "px");
+    let rafId = 0;
+    let pointerX = -100;
+    let pointerY = -100;
+    let hasMoved = false;
+    let pressTimer = 0;
 
-    const onMouseMove = (e: MouseEvent) => {
-      cursor.style.opacity = "1";
-      xSetter(e.clientX);
-      ySetter(e.clientY);
+    const flush = () => {
+      rafId = 0;
+      cursor.style.transform = `translate3d(${pointerX}px, ${pointerY}px, 0) translate(-50%, -50%)`;
     };
 
-    // Hide cursor when mouse leaves the document/window
-    const onMouseLeaveDocument = () => {
-      cursor.style.opacity = "0";
-    };
-
-    // Show cursor when mouse re-enters the document
-    const onMouseEnterDocument = () => {
-      cursor.style.opacity = "1";
-    };
-
-    let isHovering = false;
-
-    const checkHover = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      if (target?.closest("a, button, input, textarea, [role='button']")) {
-        if (!isHovering) {
-          isHovering = true;
-          gsap.to(cursor, { scale: 2.5, opacity: 0.5, backgroundColor: "#10b981", duration: 0.3 });
-        }
-      } else {
-        if (isHovering) {
-          isHovering = false;
-          gsap.to(cursor, { scale: 1, opacity: 1, backgroundColor: "#10b981", duration: 0.3 });
-        }
+    const onPointerMove = (e: PointerEvent) => {
+      pointerX = e.clientX;
+      pointerY = e.clientY;
+      if (!hasMoved) {
+        hasMoved = true;
+        cursor.style.opacity = "1";
+      }
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(flush);
       }
     };
 
-    const onClick = (e: MouseEvent) => {
-      // Small bounce effect on click
-      gsap.fromTo(cursor, 
-        { scale: isHovering ? 2 : 0.8 }, 
-        { scale: isHovering ? 2.5 : 1, duration: 0.3 }
-      );
-      
-      // Re-evaluate after a short delay in case the clicked element unmounts
-      setTimeout(() => {
-        const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement;
-        if (el && !el.closest("a, button, input, textarea, [role='button']")) {
-          isHovering = false;
-          gsap.to(cursor, { scale: 1, opacity: 1, backgroundColor: "#10b981", duration: 0.3 });
-        }
-      }, 50);
+    const onPointerOver = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      const hovering = Boolean(target?.closest(INTERACTIVE_SELECTOR));
+      cursor.dataset.hover = hovering ? "true" : "false";
     };
 
-    window.addEventListener("mousemove", onMouseMove, { passive: true });
-    window.addEventListener("mouseover", checkHover, { passive: true });
-    window.addEventListener("click", onClick, { passive: true });
-    document.documentElement.addEventListener("mouseleave", onMouseLeaveDocument);
-    document.documentElement.addEventListener("mouseenter", onMouseEnterDocument);
+    const onPointerDown = () => {
+      cursor.dataset.press = "true";
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      window.clearTimeout(pressTimer);
+      pressTimer = window.setTimeout(() => {
+        cursor.dataset.press = "false";
+        const target = e.target as HTMLElement | null;
+        if (!target?.isConnected || !target.closest(INTERACTIVE_SELECTOR)) {
+          cursor.dataset.hover = "false";
+        }
+      }, 60);
+    };
+
+    const onLeaveDocument = () => {
+      cursor.style.opacity = "0";
+      hasMoved = false;
+    };
+
+    const onEnterDocument = () => {
+      if (hasMoved) cursor.style.opacity = "1";
+    };
+
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("pointerover", onPointerOver, { passive: true });
+    window.addEventListener("pointerdown", onPointerDown, { passive: true });
+    window.addEventListener("pointerup", onPointerUp, { passive: true });
+    document.documentElement.addEventListener("mouseleave", onLeaveDocument);
+    document.documentElement.addEventListener("mouseenter", onEnterDocument);
 
     return () => {
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseover", checkHover);
-      window.removeEventListener("click", onClick);
-      document.documentElement.removeEventListener("mouseleave", onMouseLeaveDocument);
-      document.documentElement.removeEventListener("mouseenter", onMouseEnterDocument);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.clearTimeout(pressTimer);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerover", onPointerOver);
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointerup", onPointerUp);
+      document.documentElement.removeEventListener("mouseleave", onLeaveDocument);
+      document.documentElement.removeEventListener("mouseenter", onEnterDocument);
     };
   }, []);
 
   return (
     <div
       ref={cursorRef}
-      className="fixed top-0 left-0 w-3 h-3 bg-accent rounded-full pointer-events-none z-[10000] -translate-x-1/2 -translate-y-1/2 hidden lg:block mix-blend-difference"
-      style={{ willChange: "transform", opacity: 0 }}
+      aria-hidden="true"
+      className="custom-cursor-dot fixed top-0 left-0 w-3 h-3 pointer-events-none z-[10000] hidden lg:block mix-blend-difference"
     />
   );
-};
+});
+
+CustomCursor.displayName = "CustomCursor";

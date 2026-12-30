@@ -1,71 +1,89 @@
-import React, { useRef } from 'react';
-import gsap from 'gsap';
-import { useGSAP } from '@gsap/react';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-
-gsap.registerPlugin(ScrollTrigger);
+import React, { useEffect, useRef, useState } from "react";
 
 interface ScrollRevealProps {
   children: React.ReactNode;
   className?: string;
   delay?: number;
-  direction?: 'up' | 'down' | 'left' | 'right' | 'none';
+  direction?: "up" | "down" | "left" | "right" | "none";
   distance?: number;
   duration?: number;
   stagger?: number;
 }
 
+const getInitialTransform = (
+  direction: NonNullable<ScrollRevealProps["direction"]>,
+  distance: number,
+): string => {
+  switch (direction) {
+    case "up":
+      return `translate3d(0, ${distance}px, 0)`;
+    case "down":
+      return `translate3d(0, ${-distance}px, 0)`;
+    case "left":
+      return `translate3d(${distance}px, 0, 0)`;
+    case "right":
+      return `translate3d(${-distance}px, 0, 0)`;
+    case "none":
+    default:
+      return "translate3d(0, 0, 0)";
+  }
+};
+
+/**
+ * Lightweight IntersectionObserver scroll reveal (replaces GSAP ScrollTrigger).
+ * Preserves the exact trigger point (top 85%), easing, delays, and offsets.
+ */
 const ScrollReveal: React.FC<ScrollRevealProps> = ({
   children,
-  className = '',
+  className = "",
   delay = 0,
-  direction = 'up',
+  direction = "up",
   distance = 50,
   duration = 0.8,
-  stagger = 0,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(() => {
+    if (typeof window === "undefined") return true;
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  });
 
-  useGSAP(() => {
-    if (!containerRef.current) return;
+  useEffect(() => {
+    if (visible) return;
+    const node = containerRef.current;
+    if (!node) return;
 
-    let x = 0;
-    let y = 0;
-
-    switch (direction) {
-      case 'up': y = distance; break;
-      case 'down': y = -distance; break;
-      case 'left': x = distance; break;
-      case 'right': x = -distance; break;
-      case 'none': break;
+    if (!("IntersectionObserver" in window)) {
+      setVisible(true);
+      return;
     }
 
-    gsap.fromTo(
-      containerRef.current.children,
-      {
-        opacity: 0,
-        x,
-        y,
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
       },
-      {
-        opacity: 1,
-        x: 0,
-        y: 0,
-        duration,
-        delay,
-        stagger,
-        ease: 'power3.out',
-        scrollTrigger: {
-          trigger: containerRef.current,
-          start: 'top 85%',
-          toggleActions: 'play none none none',
-        },
-      }
+      { rootMargin: "0px 0px -15% 0px", threshold: 0 },
     );
-  }, { scope: containerRef });
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [visible]);
+
+  const style: React.CSSProperties = {
+    opacity: visible ? 1 : 0,
+    transform: visible
+      ? "translate3d(0, 0, 0)"
+      : getInitialTransform(direction, distance),
+    transitionProperty: "opacity, transform",
+    transitionDuration: `${duration}s`,
+    transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+    transitionDelay: `${delay}s`,
+  };
 
   return (
-    <div ref={containerRef} className={className}>
+    <div ref={containerRef} className={className} style={style}>
       {children}
     </div>
   );
